@@ -1,0 +1,104 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+
+  // Default: one strong agent owns implementation and verification.
+  "default_agent": "build",
+  "model": "openrouter/qwen/qwen4-max",
+  "update": "notify",
+  "formatter": true,
+  "snapshots": true,
+
+  // Target an approximately 224k-token automatic compaction trigger.
+  // 256k effective context minus 32k headroom = ~224k; actual timing may
+  // also account for model output reservations and token estimation.
+  // Keep up to 24k recent tokens across compactions and summarize in background.
+  "compaction": {
+    "auto": true,
+    "background": true,
+    "keep": { "tokens": 24000 },
+    "buffer": 32000,
+  },
+
+  // OpenCode bases compaction on each model's configured context limit.
+  // These are local effective caps, not changes to OpenRouter model limits.
+  // Output is also capped so requests retain room for replies.
+  // Apply to every model used by our agents; newly added models need a cap too.
+  "providers": {
+    "openrouter": {
+      "models": {
+        "qwen/qwen4-max": {
+          "limit": { "context": 256000, "output": 32000 },
+        },
+        "qwen/qwen3.7-plus": {
+          "limit": { "context": 256000, "output": 32000 },
+        },
+        "qwen/qwen3.8-flash": {
+          "limit": { "context": 256000, "output": 32000 },
+        },
+      },
+    },
+  },
+
+  "agents": {
+    // Keep OpenCode's built-in build system prompt and tools.
+    "build": {
+      "model": "openrouter/qwen/qwen4-max",
+      "permissions": [
+        // Do not launch arbitrary subagents; delegate only where useful.
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "explore", "effect": "allow" },
+        { "action": "subagent", "resource": "general", "effect": "allow" },
+        { "action": "subagent", "resource": "reviewer", "effect": "allow" },
+      ],
+    },
+
+    "plan": {
+      "model": "openrouter/qwen/qwen4-max",
+    },
+
+    "explore": {
+      "model": "openrouter/qwen/qwen3.8-flash",
+    },
+
+    "general": {
+      "model": "openrouter/qwen/qwen3.8-flash",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+      ],
+    },
+
+    "reviewer": {
+      "mode": "subagent",
+      "description": "Independent read-only review of risky or substantial changes; report actionable findings.",
+      "model": "openrouter/qwen/qwen3.7-plus",
+      "system": "Review the requested change independently. Inspect the diff and relevant surrounding code. Prioritize correctness, regressions, security, data integrity, concurrency, and missing tests. Report only actionable findings with severity and file/line references. State explicitly if no findings are identified. Do not modify files or delegate work.",
+      "permissions": [
+        { "action": "edit", "resource": "*", "effect": "deny" },
+        { "action": "subagent", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "*", "effect": "deny" },
+        { "action": "shell", "resource": "git status *", "effect": "allow" },
+        { "action": "shell", "resource": "git diff *", "effect": "allow" },
+        { "action": "shell", "resource": "git show *", "effect": "allow" },
+      ],
+    },
+  },
+
+  // Ordered permission rules: last matching rule wins.
+  // Ordinary workspace edits, test commands, and local inspection remain fast.
+  "permissions": [
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "git push *", "effect": "ask" },
+    { "action": "shell", "resource": "git commit *", "effect": "ask" },
+    { "action": "shell", "resource": "git reset --hard *", "effect": "ask" },
+    { "action": "shell", "resource": "git clean -f*", "effect": "ask" },
+    { "action": "shell", "resource": "git checkout -- *", "effect": "ask" },
+    { "action": "shell", "resource": "git restore *", "effect": "ask" },
+    { "action": "shell", "resource": "rm -rf *", "effect": "ask" },
+    { "action": "shell", "resource": "sudo *", "effect": "ask" },
+    { "action": "shell", "resource": "npm publish *", "effect": "ask" },
+    { "action": "shell", "resource": "pnpm publish *", "effect": "ask" },
+    { "action": "shell", "resource": "kubectl delete *", "effect": "ask" },
+    { "action": "shell", "resource": "terraform apply *", "effect": "ask" },
+    { "action": "shell", "resource": "terraform destroy *", "effect": "ask" },
+  ],
+}
